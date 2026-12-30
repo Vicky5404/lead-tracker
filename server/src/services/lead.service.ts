@@ -1,9 +1,10 @@
 import { prisma } from '../db.js';
 import { HttpError } from '../errors.js';
-import { Prisma, type Lead } from '../generated/prisma/client.js';
+import { Prisma, type Lead, type LeadStatus } from '../generated/prisma/client.js';
 import type { CreateLeadInput, ListLeadsQuery } from '../validators/lead.validator.js';
 
 const UNIQUE_VIOLATION = 'P2002';
+const RECORD_NOT_FOUND = 'P2025';
 
 // Digits, spaces, +, -, ( and ): the characters a typed phone number can contain.
 const PHONE_LIKE = /^[\d\s()+-]+$/;
@@ -28,6 +29,19 @@ export function listLeads({ search, status }: ListLeadsQuery): Promise<Lead[]> {
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   });
+}
+
+export async function updateLeadStatus(id: string, status: LeadStatus): Promise<Lead> {
+  // One UPDATE instead of find-then-update: no second query, and no gap in which
+  // the lead could be deleted between the two. A missing id fails with P2025.
+  try {
+    return await prisma.lead.update({ where: { id }, data: { status } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === RECORD_NOT_FOUND) {
+      throw new HttpError(404, 'Lead not found');
+    }
+    throw error;
+  }
 }
 
 function searchConditions(search: string): Prisma.LeadWhereInput[] {

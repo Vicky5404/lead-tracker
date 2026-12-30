@@ -53,5 +53,14 @@ export const listLeadsQuerySchema = z.object({
   status: z.preprocess((value) => (value === '' ? undefined : value), leadStatusSchema.optional()),
 });
 
+export const leadIdParamsSchema = z.object({
+  id: z.uuid('Lead id must be a valid UUID'),
+});
+
+export const updateLeadStatusSchema = z.object(
+  { status: leadStatusSchema },
+  { error: 'Request body must be a JSON object' },
+);
+
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;
 export type ListLeadsQuery = z.infer<typeof listLeadsQuerySchema>;
