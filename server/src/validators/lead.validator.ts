@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { LeadStatus } from '../generated/prisma/enums.js';
 
 const MIN_PHONE_DIGITS = 7;
 const MAX_PHONE_DIGITS = 15;
+const MAX_EMAIL_LENGTH = 254;
 
 export const createLeadSchema = z.object(
   {
@@ -16,7 +18,7 @@ export const createLeadSchema = z.object(
       .trim()
       .toLowerCase()
       .min(1, 'Email is required')
-      .pipe(z.email('Enter a valid email address').max(254, 'Email is too long')),
+      .pipe(z.email('Enter a valid email address').max(MAX_EMAIL_LENGTH, 'Email is too long')),
 
     phone: z
       .string({ error: 'Phone is required' })
@@ -26,9 +28,30 @@ export const createLeadSchema = z.object(
       .refine((phone) => {
         const digits = phone.replace(/\D/g, '').length;
         return digits >= MIN_PHONE_DIGITS && digits <= MAX_PHONE_DIGITS;
-      }, `Phone must have ${MIN_PHONE_DIGITS} to ${MAX_PHONE_DIGITS} digits`),
+      }, `Phone must have ${MIN_PHONE_DIGITS} to ${MAX_PHONE_DIGITS} digits`)
+      // Stored as digits with an optional leading +, so "+1 (555) 123-4567" and
+      // "+1 555 123 4567" are the same value and a phone search can ignore formatting.
+      .transform((phone) => phone.replace(/[\s()-]/g, '')),
   },
   { error: 'Request body must be a JSON object' },
 );
 
+const leadStatusSchema = z.enum(LeadStatus, {
+  error: `Status must be one of: ${Object.values(LeadStatus).join(', ')}`,
+});
+
+export const listLeadsQuerySchema = z.object({
+  search: z
+    .string({ error: 'Search must be a single text value' })
+    .trim()
+    // No field is longer than an email, so a longer term could never match.
+    .max(MAX_EMAIL_LENGTH, `Search must be ${MAX_EMAIL_LENGTH} characters or fewer`)
+    // A blank search (?search= or only spaces) means "no search".
+    .transform((search) => search || undefined)
+    .optional(),
+  // An empty value (?status=) means "no filter", the same as leaving it out.
+  status: z.preprocess((value) => (value === '' ? undefined : value), leadStatusSchema.optional()),
+});
+
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;
+export type ListLeadsQuery = z.infer<typeof listLeadsQuerySchema>;
