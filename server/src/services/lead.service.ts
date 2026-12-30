@@ -15,3 +15,9 @@ export async function createLead(input: CreateLeadInput): Promise<Lead> {
     throw error;
   }
 }
+
+export function listLeads(): Promise<Lead[]> {
+  return prisma.lead.findMany({
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  });
+}

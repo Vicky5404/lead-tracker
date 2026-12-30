@@ -7,3 +7,8 @@ export async function createLead(req: Request, res: Response): Promise<void> {
   const lead = await leadService.createLead(input);
   res.status(201).json(lead);
 }
+
+export async function listLeads(_req: Request, res: Response): Promise<void> {
+  const leads = await leadService.listLeads();
+  res.status(200).json(leads);
+}
