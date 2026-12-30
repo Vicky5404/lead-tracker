@@ -1,0 +1,38 @@
+generator client {
+  provider = "prisma-client"
+  // Generated into src so tsc compiles it with the rest of the server.
+  // The folder is git-ignored and rebuilt by `prisma generate` on npm install.
+  output   = "../src/generated/prisma"
+}
+
+// Prisma 7 reads the connection URL from prisma7.config.ts, not from here.
+datasource db {
+  provider = "postgresql"
+}
+
+// A database enum rejects any other status, even from a bug or a manual SQL edit.
+// Values match the product wording so the API and UI need no mapping.
+enum LeadStatus {
+  New
+  Contacted
+  Qualified
+  Won
+  Lost
+}
+
+model Lead {
+  // Native uuid type: 16 bytes instead of 36 characters of text.
+  id        String     @id @default(uuid()) @db.Uuid
+  name      String
+  // @unique creates a unique index, so the database blocks duplicate emails
+  // even when two requests race, and lookups by email use that index.
+  email     String     @unique
+  phone     String
+  status    LeadStatus @default(New)
+  // timestamptz stores an exact moment, so it reads correctly in any time zone.
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  // The lead list is sorted newest first. This index lets PostgreSQL read the
+  // newest leads in order instead of sorting the whole table on every request.
+  @@index([createdAt])
+}
