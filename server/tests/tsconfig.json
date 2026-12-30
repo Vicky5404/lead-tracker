@@ -1,0 +1,10 @@
+{
+  // The build config only covers src, so tests never end up in dist.
+  // This config type-checks the tests with the same strict rules.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": [".", "../vitest.config.ts"]
+}

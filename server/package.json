@@ -10,6 +10,7 @@
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/index.js",
+    "test": "tsc -p tests && vitest run",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:test": "prisma migrate deploy --config prisma7.test.config.ts"
@@ -25,8 +26,11 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.20.8",
+    "@types/supertest": "^7.2.1",
     "prisma": "^7.10.1",
+    "supertest": "^7.3.2",
     "tsx": "^4.23.18",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
