@@ -16,28 +16,29 @@ type LeadTableProps = {
 
 export function LeadTable({ leads, onStatusChange }: LeadTableProps) {
   return (
-    // Narrow screens scroll the table sideways instead of squeezing the columns.
+    // On phones the CSS turns each row into a card. Changing the display of table elements
+    // can remove their table meaning for screen readers, so the roles are written out.
     <div className="table-scroll">
-      <table className="lead-table" aria-label="Leads">
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Email</th>
-            <th scope="col">Phone</th>
-            <th scope="col">Status</th>
-            <th scope="col">Created At</th>
+      <table className="lead-table" role="table" aria-label="Leads">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Name</th>
+            <th role="columnheader" scope="col">Email</th>
+            <th role="columnheader" scope="col">Phone</th>
+            <th role="columnheader" scope="col">Status</th>
+            <th role="columnheader" scope="col">Created At</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {leads.map((lead) => (
-            <tr key={lead.id}>
-              <td className="cell-name">{lead.name}</td>
-              <td>{lead.email}</td>
-              <td className="cell-number">{lead.phone}</td>
-              <td>
+            <tr key={lead.id} role="row">
+              <td role="cell" className="cell-name">{lead.name}</td>
+              <td role="cell" className="cell-email">{lead.email}</td>
+              <td role="cell" className="cell-number">{lead.phone}</td>
+              <td role="cell" className="cell-status">
                 <StatusSelect lead={lead} onStatusChange={onStatusChange} />
               </td>
-              <td className="cell-number">
+              <td role="cell" className="cell-number cell-created">
                 <time dateTime={lead.createdAt}>{dateFormatter.format(new Date(lead.createdAt))}</time>
               </td>
             </tr>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AddLeadModal } from './components/AddLeadModal';
 import { LeadTable } from './components/LeadTable';
 import { getLeads, updateLeadStatus } from './services/lead.service';
@@ -30,6 +30,8 @@ export function App() {
   const [refreshCount, setRefreshCount] = useState(0);
   const [isAddingLead, setIsAddingLead] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DEBOUNCE_MS);
@@ -63,6 +65,22 @@ export function App() {
     const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Retry and Clear filters both remove the button that was pressed, which would drop
+  // keyboard focus to the top of the page, so each one moves focus somewhere useful.
+  function retryLoading() {
+    setLeadsState({ kind: 'loading' });
+    setRefreshCount((count) => count + 1);
+    panelRef.current?.focus();
+  }
+
+  function clearFilters() {
+    setSearchText('');
+    // Set here as well, so clearing does not wait for the search delay.
+    setSearch('');
+    setStatusFilter('');
+    searchRef.current?.focus();
+  }
 
   function openAddLead() {
     setToast(null);
@@ -106,6 +124,7 @@ export function App() {
 
       <div className="toolbar">
         <input
+          ref={searchRef}
           type="search"
           className="control search-input"
           placeholder="Search by name, email or phone"
@@ -129,12 +148,26 @@ export function App() {
         </select>
       </div>
 
-      <section className="panel">
-        <LeadsContent state={leadsState} onStatusChange={handleStatusChange} />
+      <section
+        ref={panelRef}
+        className="panel"
+        aria-label="Lead list"
+        aria-busy={leadsState.kind === 'loading'}
+        tabIndex={-1}
+      >
+        <LeadsContent
+          state={leadsState}
+          onRetry={retryLoading}
+          onClearFilters={clearFilters}
+          onStatusChange={handleStatusChange}
+        />
       </section>
 
-      {/* Always in the page: screen readers announce text added to an existing
-          status region, but may miss a region that appears with its text. */}
+      {/* Both status regions are always in the page: screen readers announce text added
+          to an existing region, but may miss a region that appears with its text. */}
+      <p className="visually-hidden" role="status">
+        {describeResults(leadsState)}
+      </p>
       <div className="toast-region" role="status">
         {toast && <p className={`toast toast-${toast.kind}`}>{toast.message}</p>}
       </div>
@@ -148,30 +181,64 @@ export function App() {
 
 type LeadsContentProps = {
   state: LeadsState;
+  onRetry: () => void;
+  onClearFilters: () => void;
   onStatusChange: (lead: Lead, status: LeadStatus) => Promise<void>;
 };
 
-function LeadsContent({ state, onStatusChange }: LeadsContentProps) {
+function LeadsContent({ state, onRetry, onClearFilters, onStatusChange }: LeadsContentProps) {
   switch (state.kind) {
     case 'loading':
       return (
-        <p className="panel-message" role="status">
-          Loading leads…
-        </p>
+        <div className="panel-message">
+          <span className="spinner" aria-hidden="true" />
+          <p>Loading leads…</p>
+        </div>
       );
     case 'error':
       return (
-        <p className="panel-message panel-message-error" role="alert">
-          Could not load leads. {state.message}
-        </p>
+        <div className="panel-message">
+          <div role="alert">
+            <p className="panel-title panel-title-error">Could not load leads</p>
+            <p>{state.message}</p>
+          </div>
+          <button type="button" className="button button-secondary" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
       );
     case 'ready':
-      return state.leads.length === 0 ? (
-        <p className="panel-message">
-          {state.isFiltered ? 'No leads match your search or filter.' : 'No leads yet.'}
-        </p>
+      if (state.leads.length > 0) {
+        return <LeadTable leads={state.leads} onStatusChange={onStatusChange} />;
+      }
+      return state.isFiltered ? (
+        <div className="panel-message">
+          <p className="panel-title">No matching leads</p>
+          <p>Try a different search or status.</p>
+          <button type="button" className="button button-secondary" onClick={onClearFilters}>
+            Clear filters
+          </button>
+        </div>
       ) : (
-        <LeadTable leads={state.leads} onStatusChange={onStatusChange} />
+        <div className="panel-message">
+          <p className="panel-title">No leads yet</p>
+          <p>Select Add Lead to create your first one.</p>
+        </div>
       );
+  }
+}
+
+function describeResults(state: LeadsState): string {
+  switch (state.kind) {
+    case 'loading':
+      return 'Loading leads';
+    case 'error':
+      // The error message is an alert, so it is already announced.
+      return '';
+    case 'ready':
+      if (state.leads.length === 0) {
+        return state.isFiltered ? 'No matching leads' : 'No leads yet';
+      }
+      return state.leads.length === 1 ? '1 lead shown' : `${state.leads.length} leads shown`;
   }
 }
