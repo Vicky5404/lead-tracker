@@ -1,4 +1,4 @@
-import type { CreateLeadInput, Lead, LeadFilters } from '../types/lead';
+import type { CreateLeadInput, Lead, LeadFilters, LeadStatus } from '../types/lead';
 
 // Vite writes this value into the bundle at build time. A trailing slash is
 // dropped so "http://localhost:4000/" + "/leads" does not become "//leads".
@@ -38,6 +38,14 @@ export function createLead(input: CreateLeadInput): Promise<Lead> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+  });
+}
+
+export function updateLeadStatus(id: string, status: LeadStatus): Promise<Lead> {
+  return request<Lead>(`/leads/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
   });
 }
 

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AddLeadModal } from './components/AddLeadModal';
 import { LeadTable } from './components/LeadTable';
-import { getLeads } from './services/lead.service';
-import { LEAD_STATUSES, type Lead, type LeadFilters } from './types/lead';
+import { getLeads, updateLeadStatus } from './services/lead.service';
+import { LEAD_STATUSES, type Lead, type LeadFilters, type LeadStatus } from './types/lead';
 
-const SUCCESS_MESSAGE_MS = 5000;
+const TOAST_MS = 5000;
 const SEARCH_DEBOUNCE_MS = 300;
 // The server rejects a longer search (see server/src/validators/lead.validator.ts).
 const MAX_SEARCH_LENGTH = 254;
@@ -18,6 +18,8 @@ type LeadsState =
   // so the empty message stays correct while a newer request is still loading.
   | { kind: 'ready'; leads: Lead[]; isFiltered: boolean };
 
+type Toast = { kind: 'success' | 'error'; message: string };
+
 export function App() {
   const [leadsState, setLeadsState] = useState<LeadsState>({ kind: 'loading' });
   const [searchText, setSearchText] = useState('');
@@ -27,7 +29,7 @@ export function App() {
   // screen until the new list arrives, so a refresh does not flash "Loading".
   const [refreshCount, setRefreshCount] = useState(0);
   const [isAddingLead, setIsAddingLead] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
+  const [toast, setToast] = useState<Toast | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DEBOUNCE_MS);
@@ -55,21 +57,42 @@ export function App() {
   }, [search, statusFilter, refreshCount]);
 
   useEffect(() => {
-    if (!successMessage) {
+    if (!toast) {
       return;
     }
-    const timer = setTimeout(() => setSuccessMessage(''), SUCCESS_MESSAGE_MS);
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
-  }, [successMessage]);
+  }, [toast]);
 
   function openAddLead() {
-    setSuccessMessage('');
+    setToast(null);
     setIsAddingLead(true);
   }
 
   function handleLeadCreated(lead: Lead) {
-    setSuccessMessage(`${lead.name} was added.`);
+    setToast({ kind: 'success', message: `${lead.name} was added.` });
     setRefreshCount((count) => count + 1);
+  }
+
+  async function handleStatusChange(lead: Lead, status: LeadStatus) {
+    try {
+      const updated = await updateLeadStatus(lead.id, status);
+      setLeadsState((current) =>
+        current.kind === 'ready'
+          ? {
+              ...current,
+              leads: current.leads.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : current,
+      );
+      // Reloading drops the lead if it no longer matches the filter, and cancels any
+      // list request sent before the save, which could bring the old status back.
+      setRefreshCount((count) => count + 1);
+      setToast({ kind: 'success', message: `${updated.name} is now ${updated.status}.` });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Please try again.';
+      setToast({ kind: 'error', message: `Could not update ${lead.name}. ${reason}` });
+    }
   }
 
   return (
@@ -107,13 +130,13 @@ export function App() {
       </div>
 
       <section className="panel">
-        <LeadsContent state={leadsState} />
+        <LeadsContent state={leadsState} onStatusChange={handleStatusChange} />
       </section>
 
       {/* Always in the page: screen readers announce text added to an existing
           status region, but may miss a region that appears with its text. */}
       <div className="toast-region" role="status">
-        {successMessage && <p className="toast">{successMessage}</p>}
+        {toast && <p className={`toast toast-${toast.kind}`}>{toast.message}</p>}
       </div>
 
       {isAddingLead && (
@@ -123,7 +146,12 @@ export function App() {
   );
 }
 
-function LeadsContent({ state }: { state: LeadsState }) {
+type LeadsContentProps = {
+  state: LeadsState;
+  onStatusChange: (lead: Lead, status: LeadStatus) => Promise<void>;
+};
+
+function LeadsContent({ state, onStatusChange }: LeadsContentProps) {
   switch (state.kind) {
     case 'loading':
       return (
@@ -143,7 +171,7 @@ function LeadsContent({ state }: { state: LeadsState }) {
           {state.isFiltered ? 'No leads match your search or filter.' : 'No leads yet.'}
         </p>
       ) : (
-        <LeadTable leads={state.leads} />
+        <LeadTable leads={state.leads} onStatusChange={onStatusChange} />
       );
   }
 }

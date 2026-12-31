@@ -121,7 +121,8 @@ body {
 }
 
 .button:disabled,
-.control:disabled {
+.control:disabled,
+.status-select:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -196,7 +197,7 @@ body {
   gap: var(--space-2);
 }
 
-/* Success message */
+/* Success and error messages */
 
 .toast-region {
   position: fixed;
@@ -215,6 +216,10 @@ body {
   background-color: var(--color-text);
   color: #ffffff;
   overflow-wrap: anywhere;
+}
+
+.toast-error {
+  background-color: var(--color-error);
 }
 
 /* Leads panel */
@@ -276,39 +281,46 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Status badges: a light tint with dark text of the same hue, all above 4.5:1 contrast. */
+/* Status selects: a light tint with dark text of the same hue, all above 4.5:1 contrast. */
 
-.status-badge {
-  display: inline-block;
-  padding: 2px var(--space-2);
+.status-select {
+  height: 28px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-small);
+  font: inherit;
   font-size: 12px;
   font-weight: 500;
-  line-height: 1.5;
-  white-space: nowrap;
+  cursor: pointer;
 }
 
-.status-badge-new {
+/* Without this, the open list takes the tint of the current status. */
+.status-select option {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.status-select-new {
   background-color: #e7eefc;
   color: #2346a8;
 }
 
-.status-badge-contacted {
+.status-select-contacted {
   background-color: #fdf1d8;
   color: #8a5300;
 }
 
-.status-badge-qualified {
+.status-select-qualified {
   background-color: #efe9fb;
   color: #5b3aa6;
 }
 
-.status-badge-won {
+.status-select-won {
   background-color: #e2f3e8;
   color: #1d6b3c;
 }
 
-.status-badge-lost {
+.status-select-lost {
   background-color: #eef0f3;
   color: #4b5563;
 }
