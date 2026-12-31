@@ -1,4 +1,4 @@
-import type { CreateLeadInput, Lead } from '../types/lead';
+import type { CreateLeadInput, Lead, LeadFilters } from '../types/lead';
 
 // Vite writes this value into the bundle at build time. A trailing slash is
 // dropped so "http://localhost:4000/" + "/leads" does not become "//leads".
@@ -21,8 +21,16 @@ export class ApiError extends Error {
   }
 }
 
-export function getLeads(signal?: AbortSignal): Promise<Lead[]> {
-  return request<Lead[]>('/leads', { signal });
+export function getLeads({ search, status }: LeadFilters, signal?: AbortSignal): Promise<Lead[]> {
+  const params = new URLSearchParams();
+  if (search) {
+    params.set('search', search);
+  }
+  if (status) {
+    params.set('status', status);
+  }
+  const query = params.toString();
+  return request<Lead[]>(query ? `/leads?${query}` : '/leads', { signal });
 }
 
 export function createLead(input: CreateLeadInput): Promise<Lead> {

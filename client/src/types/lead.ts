@@ -15,3 +15,9 @@ export type Lead = {
 };
 
 export type CreateLeadInput = Pick<Lead, 'name' | 'email' | 'phone'>;
+
+// An empty string means "no filter", matching the value of an empty input or select.
+export type LeadFilters = {
+  search: string;
+  status: LeadStatus | '';
+};
