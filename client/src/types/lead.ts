@@ -13,3 +13,5 @@ export type Lead = {
   status: LeadStatus;
   createdAt: string;
 };
+
+export type CreateLeadInput = Pick<Lead, 'name' | 'email' | 'phone'>;

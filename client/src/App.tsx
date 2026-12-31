@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { AddLeadModal } from './components/AddLeadModal';
 import { LeadTable } from './components/LeadTable';
 import { getLeads } from './services/lead.service';
 import { LEAD_STATUSES, type Lead } from './types/lead';
+
+const SUCCESS_MESSAGE_MS = 5000;
 
 // One value per stage of the request, so the screen can never show the loading
 // message and an error at the same time, or old leads next to an error.
@@ -12,6 +15,11 @@ type LeadsState =
 
 export function App() {
   const [leadsState, setLeadsState] = useState<LeadsState>({ kind: 'loading' });
+  // Changing this number runs the loading effect again. The current table stays on
+  // screen until the new list arrives, so a refresh does not flash "Loading".
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [isAddingLead, setIsAddingLead] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
 
   useEffect(() => {
     // Cancelled on cleanup so a response that arrives after the screen is gone is
@@ -29,13 +37,31 @@ export function App() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [refreshCount]);
+
+  useEffect(() => {
+    if (!successMessage) {
+      return;
+    }
+    const timer = setTimeout(() => setSuccessMessage(''), SUCCESS_MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [successMessage]);
+
+  function openAddLead() {
+    setSuccessMessage('');
+    setIsAddingLead(true);
+  }
+
+  function handleLeadCreated(lead: Lead) {
+    setSuccessMessage(`${lead.name} was added.`);
+    setRefreshCount((count) => count + 1);
+  }
 
   return (
     <main className="page">
       <header className="page-header">
         <h1>Leads</h1>
-        <button type="button" className="button button-primary" disabled>
+        <button type="button" className="button button-primary" onClick={openAddLead}>
           Add Lead
         </button>
       </header>
@@ -61,6 +87,16 @@ export function App() {
       <section className="panel">
         <LeadsContent state={leadsState} />
       </section>
+
+      {/* Always in the page: screen readers announce text added to an existing
+          status region, but may miss a region that appears with its text. */}
+      <div className="toast-region" role="status">
+        {successMessage && <p className="toast">{successMessage}</p>}
+      </div>
+
+      {isAddingLead && (
+        <AddLeadModal onCreated={handleLeadCreated} onClose={() => setIsAddingLead(false)} />
+      )}
     </main>
   );
 }

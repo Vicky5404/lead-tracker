@@ -1,4 +1,4 @@
-import type { Lead } from '../types/lead';
+import type { CreateLeadInput, Lead } from '../types/lead';
 
 // Vite writes this value into the bundle at build time. A trailing slash is
 // dropped so "http://localhost:4000/" + "/leads" does not become "//leads".
@@ -6,11 +6,31 @@ const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
 
 // The shape of every error response from the server (see server/src/errors.ts).
 type ErrorBody = {
-  error?: { message?: string };
+  error?: { message?: string; fields?: Record<string, string> };
 };
+
+// Keeps the status and per-field messages, so a form can show them beside its inputs.
+export class ApiError extends Error {
+  readonly status: number;
+  readonly fields: Record<string, string>;
+
+  constructor(status: number, message: string, fields: Record<string, string> = {}) {
+    super(message);
+    this.status = status;
+    this.fields = fields;
+  }
+}
 
 export function getLeads(signal?: AbortSignal): Promise<Lead[]> {
   return request<Lead[]>('/leads', { signal });
+}
+
+export function createLead(input: CreateLeadInput): Promise<Lead> {
+  return request<Lead>('/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
@@ -31,7 +51,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(await readErrorMessage(response));
+    throw await toApiError(response);
   }
 
   // Not checked at runtime: the server builds this body from the database through
@@ -39,14 +59,17 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function readErrorMessage(response: Response): Promise<string> {
+async function toApiError(response: Response): Promise<ApiError> {
   try {
     const body = (await response.json()) as ErrorBody;
     if (body.error?.message) {
-      return body.error.message;
+      return new ApiError(response.status, body.error.message, body.error.fields);
     }
   } catch {
     // The body was not JSON (for example, a hosting provider's HTML error page).
   }
-  return `Request failed with status ${response.status}. Please try again.`;
+  return new ApiError(
+    response.status,
+    `Request failed with status ${response.status}. Please try again.`,
+  );
 }
