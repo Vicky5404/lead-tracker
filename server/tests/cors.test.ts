@@ -6,7 +6,7 @@ const DEV = 'http://localhost:5173';
 const PREVIEW = 'http://localhost:4173';
 
 // app.ts reads CLIENT_URL once, while it loads, so each test loads a fresh copy with its own
-// value instead of depending on the local .env. /health needs no database.
+// value instead of depending on the local .env. /api/health needs no database.
 async function loadApp(clientUrl: string): Promise<Express> {
   vi.resetModules();
   vi.stubEnv('CLIENT_URL', clientUrl);
@@ -23,7 +23,7 @@ describe('CORS', () => {
     const app = await loadApp(`${DEV},${PREVIEW}`);
 
     for (const origin of [DEV, PREVIEW]) {
-      const res = await request(app).get('/health').set('Origin', origin);
+      const res = await request(app).get('/api/health').set('Origin', origin);
 
       expect(res.headers['access-control-allow-origin']).toBe(origin);
       // Tells caches not to reuse the answer for one origin when another one asks.
@@ -39,7 +39,7 @@ describe('CORS', () => {
       `${DEV}.evil.example`,
       'http://localhost:51730',
     ]) {
-      const res = await request(app).get('/health').set('Origin', origin);
+      const res = await request(app).get('/api/health').set('Origin', origin);
 
       expect(res.headers).not.toHaveProperty('access-control-allow-origin');
     }
@@ -49,7 +49,7 @@ describe('CORS', () => {
     const app = await loadApp(`${DEV},${PREVIEW}`);
     const preflight = (origin: string) =>
       request(app)
-        .options('/leads')
+        .options('/api/leads')
         .set('Origin', origin)
         .set('Access-Control-Request-Method', 'POST');
 
@@ -63,7 +63,7 @@ describe('CORS', () => {
     const app = await loadApp(' HTTP://LocalHost:5173/ , http://localhost:4173/leads?a=1 ,, ');
 
     for (const origin of [DEV, PREVIEW]) {
-      const res = await request(app).get('/health').set('Origin', origin);
+      const res = await request(app).get('/api/health').set('Origin', origin);
 
       expect(res.headers['access-control-allow-origin']).toBe(origin);
     }

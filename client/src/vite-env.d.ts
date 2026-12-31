@@ -5,6 +5,6 @@ interface ViteTypeOptions {
 }
 
 interface ImportMetaEnv {
-  // Optional because Vite leaves it undefined when client/.env is missing.
+  // Optional: set only when the API is on another address (see .env.example).
   readonly VITE_API_URL?: string;
 }

@@ -1,8 +1,10 @@
 import type { CreateLeadInput, Lead, LeadFilters, LeadStatus } from '../types/lead';
 
-// Vite writes this value into the bundle at build time. A trailing slash is
-// dropped so "http://localhost:4000/" + "/leads" does not become "//leads".
-const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '');
+// Empty by default, so requests go to the site's own address: Vercel routes /api to the
+// server, and vite.config.ts does the same locally. VITE_API_URL is only for an API on
+// another address. Vite writes it into the bundle at build time. A trailing slash is
+// dropped so "http://localhost:4000/" + "/api/leads" does not become "//api/leads".
+const apiUrl = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 
 // The shape of every error response from the server (see server/src/errors.ts).
 type ErrorBody = {
@@ -30,11 +32,11 @@ export function getLeads({ search, status }: LeadFilters, signal?: AbortSignal):
     params.set('status', status);
   }
   const query = params.toString();
-  return request<Lead[]>(query ? `/leads?${query}` : '/leads', { signal });
+  return request<Lead[]>(query ? `/api/leads?${query}` : '/api/leads', { signal });
 }
 
 export function createLead(input: CreateLeadInput): Promise<Lead> {
-  return request<Lead>('/leads', {
+  return request<Lead>('/api/leads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -42,7 +44,7 @@ export function createLead(input: CreateLeadInput): Promise<Lead> {
 }
 
 export function updateLeadStatus(id: string, status: LeadStatus): Promise<Lead> {
-  return request<Lead>(`/leads/${id}/status`, {
+  return request<Lead>(`/api/leads/${id}/status`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
@@ -50,10 +52,6 @@ export function updateLeadStatus(id: string, status: LeadStatus): Promise<Lead> 
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
-  if (!apiUrl) {
-    throw new Error('VITE_API_URL is not set. Copy client/.env.example to client/.env and fill it in.');
-  }
-
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, init);

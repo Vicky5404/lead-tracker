@@ -84,7 +84,7 @@ describe('lead list', () => {
     expect(await screen.findByText('Asha Rao is now Contacted.')).toBeTruthy();
     expect(select.value).toBe('Contacted');
     const [request] = requestsWithMethod('PATCH');
-    expect(request?.[0]).toBe('http://api.test/leads/lead-1/status');
+    expect(request?.[0]).toBe('http://api.test/api/leads/lead-1/status');
     expect(request?.[1]?.body).toBe(JSON.stringify({ status: 'Contacted' }));
   });
 });

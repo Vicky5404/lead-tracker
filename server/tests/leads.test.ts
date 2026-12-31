@@ -66,10 +66,10 @@ function findLead(id: string): Promise<Lead> {
   return prisma.lead.findUniqueOrThrow({ where: { id } });
 }
 
-describe('POST /leads', () => {
+describe('POST /api/leads', () => {
   it('creates a lead with status New and stores cleaned-up values', async () => {
     const res = await request(app)
-      .post('/leads')
+      .post('/api/leads')
       .send({ name: '  Ada Lovelace ', email: ' Ada@Example.COM ', phone: '+1 (555) 123-4567' });
 
     expect(res.status).toBe(201);
@@ -80,7 +80,7 @@ describe('POST /leads', () => {
   });
 
   it('rejects missing fields with a message for each one', async () => {
-    const res = await request(app).post('/leads').send({});
+    const res = await request(app).post('/api/leads').send({});
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({
@@ -99,7 +99,7 @@ describe('POST /leads', () => {
     ['a phone with too few digits', { phone: '555-12' }, 'phone', 'Phone must have 7 to 15 digits'],
   ])('rejects %s and saves nothing', async (_case, invalidField, field, message) => {
     const res = await request(app)
-      .post('/leads')
+      .post('/api/leads')
       .send({ ...validInput, ...invalidField });
 
     expect(res.status).toBe(400);
@@ -110,7 +110,7 @@ describe('POST /leads', () => {
   // PostgreSQL cannot store this character, so without the check the insert fails with a 500.
   it('rejects a name that contains a null character', async () => {
     const res = await request(app)
-      .post('/leads')
+      .post('/api/leads')
       .send({ ...validInput, name: 'Ada\0Lovelace' });
 
     expect(res.status).toBe(400);
@@ -125,7 +125,7 @@ describe('POST /leads', () => {
 
   it('rejects a body that is not valid JSON', async () => {
     const res = await request(app)
-      .post('/leads')
+      .post('/api/leads')
       .set('Content-Type', 'application/json')
       .send('{"name": "Ada"');
 
@@ -134,11 +134,11 @@ describe('POST /leads', () => {
   });
 
   it('rejects a second lead with the same email, whatever its case or spacing', async () => {
-    const first = await request(app).post('/leads').send(validInput);
+    const first = await request(app).post('/api/leads').send(validInput);
     expect(first.status).toBe(201);
 
     const res = await request(app)
-      .post('/leads')
+      .post('/api/leads')
       .send({ name: 'Another Ada', email: '  ADA@example.com ', phone: '555 000 1111' });
 
     expect(res.status).toBe(409);
@@ -147,13 +147,13 @@ describe('POST /leads', () => {
   });
 });
 
-describe('GET /leads', () => {
+describe('GET /api/leads', () => {
   it('lists every lead, newest first', async () => {
     // Inserted in neither date order nor its reverse, so the result order can
     // only come from sorting by createdAt.
     const { ada, grace, alan } = await seedTestLeads();
 
-    const res = await request(app).get('/leads');
+    const res = await request(app).get('/api/leads');
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([asJson(grace), asJson(ada), asJson(alan)]);
@@ -166,7 +166,7 @@ describe('GET /leads', () => {
   ] as const)('finds a lead by %s', async (_case, search, expected) => {
     const seeded = await seedTestLeads();
 
-    const res = await request(app).get('/leads').query({ search });
+    const res = await request(app).get('/api/leads').query({ search });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([asJson(seeded[expected])]);
@@ -175,7 +175,7 @@ describe('GET /leads', () => {
   it.each(['%', '_'])('treats %s in a search as a plain character, not a wildcard', async (search) => {
     await seedTestLeads();
 
-    const res = await request(app).get('/leads').query({ search });
+    const res = await request(app).get('/api/leads').query({ search });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
@@ -186,7 +186,7 @@ describe('GET /leads', () => {
     await seedLead(testLeads.grace);
     const alan = await seedLead({ ...testLeads.alan, status: 'Qualified' });
 
-    const res = await request(app).get('/leads').query({ status: 'Qualified' });
+    const res = await request(app).get('/api/leads').query({ status: 'Qualified' });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([asJson(ada), asJson(alan)]);
@@ -197,14 +197,14 @@ describe('GET /leads', () => {
     const grace = await seedLead({ ...testLeads.grace, status: 'Won' }); // matches both
     await seedLead({ ...testLeads.alan, status: 'Won' }); // matches the status only
 
-    const res = await request(app).get('/leads').query({ search: 'example.com', status: 'Won' });
+    const res = await request(app).get('/api/leads').query({ search: 'example.com', status: 'Won' });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([asJson(grace)]);
   });
 
   it('rejects a status filter that is not in the list', async () => {
-    const res = await request(app).get('/leads').query({ status: 'Pending' });
+    const res = await request(app).get('/api/leads').query({ status: 'Pending' });
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { message: 'Invalid input', fields: { status: STATUS_ERROR } } });
@@ -213,7 +213,7 @@ describe('GET /leads', () => {
   // PostgreSQL cannot store this character, so without the check the query fails with a 500.
   it('rejects a search that contains a null character', async () => {
     for (const search of ['%00', 'ada%00lovelace']) {
-      const res = await request(app).get(`/leads?search=${search}`);
+      const res = await request(app).get(`/api/leads?search=${search}`);
 
       expect(res.status).toBe(400);
       expect(res.body).toEqual({
@@ -226,7 +226,7 @@ describe('GET /leads', () => {
   });
 });
 
-describe('PATCH /leads/:id/status', () => {
+describe('PATCH /api/leads/:id/status', () => {
   // Browsers send this OPTIONS request before a cross-origin PATCH and block the PATCH
   // unless the answer allows it. The other tests call the API directly, so they would
   // still pass if CORS were broken.
@@ -236,7 +236,7 @@ describe('PATCH /leads/:id/status', () => {
     const clientOrigin = new URL(clientUrl).origin;
 
     const res = await request(app)
-      .options(`/leads/${randomUUID()}/status`)
+      .options(`/api/leads/${randomUUID()}/status`)
       .set('Origin', clientOrigin)
       .set('Access-Control-Request-Method', 'PATCH')
       .set('Access-Control-Request-Headers', 'content-type');
@@ -251,7 +251,7 @@ describe('PATCH /leads/:id/status', () => {
     const lead = await seedLead(testLeads.ada);
     const expected: Lead = { ...lead, status: 'Contacted' };
 
-    const res = await request(app).patch(`/leads/${lead.id}/status`).send({ status: 'Contacted' });
+    const res = await request(app).patch(`/api/leads/${lead.id}/status`).send({ status: 'Contacted' });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(asJson(expected));
@@ -265,7 +265,7 @@ describe('PATCH /leads/:id/status', () => {
   ])('rejects %s and leaves the lead unchanged', async (_case, body) => {
     const lead = await seedLead(testLeads.ada);
 
-    const res = await request(app).patch(`/leads/${lead.id}/status`).send(body);
+    const res = await request(app).patch(`/api/leads/${lead.id}/status`).send(body);
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { message: 'Invalid input', fields: { status: STATUS_ERROR } } });
@@ -275,7 +275,7 @@ describe('PATCH /leads/:id/status', () => {
   it('returns 404 for a lead that does not exist and changes no other lead', async () => {
     const existing = await seedLead(testLeads.ada);
 
-    const res = await request(app).patch(`/leads/${randomUUID()}/status`).send({ status: 'Won' });
+    const res = await request(app).patch(`/api/leads/${randomUUID()}/status`).send({ status: 'Won' });
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { message: 'Lead not found' } });
@@ -283,7 +283,7 @@ describe('PATCH /leads/:id/status', () => {
   });
 
   it('rejects an id that is not a UUID', async () => {
-    const res = await request(app).patch('/leads/123/status').send({ status: 'Won' });
+    const res = await request(app).patch('/api/leads/123/status').send({ status: 'Won' });
 
     expect(res.status).toBe(400);
     expect(res.body).toEqual({

@@ -10,14 +10,20 @@ export const app = express();
 app.use(cors({ origin: clientOrigins }));
 app.use(express.json());
 
-app.get('/health', (_req, res) => {
+// Every route starts with /api because Vercel sends only /api/* to this service, and it
+// passes the full path on without removing the prefix (see vercel.json).
+app.get('/api/health', (_req, res) => {
   res.status(200).json({ status: 'ok' });
 });
 
-app.use('/leads', leadRouter);
+app.use('/api/leads', leadRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+// Vercel runs this file itself and needs the app as the default export. index.ts, which
+// opens a port, is only for running the server outside Vercel.
+export default app;
 
 // CLIENT_URL holds one or more website URLs separated by commas. A bad entry stops the
 // server at startup, because it would otherwise only show up as a blocked browser request.

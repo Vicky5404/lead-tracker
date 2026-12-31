@@ -127,7 +127,7 @@ Prisma ──► PostgreSQL
 For example, when someone adds a lead:
 
 1. The form checks the values in the browser and shows any mistakes without a request.
-2. The client sends `POST /leads` to the API.
+2. The client sends `POST /api/leads` to the API.
 3. The controller validates the body again with Zod, because browser checks can be bypassed.
 4. The service saves the lead through Prisma. PostgreSQL rejects the insert if the email already exists.
 5. The API returns the new lead with status `201`, or an error in a consistent format.
@@ -163,17 +163,18 @@ lead-tracker/
 │   │   ├── routes/                  URL definitions
 │   │   ├── services/                Rules and database queries
 │   │   ├── validators/              Zod schemas
-│   │   ├── app.ts                   Express app and CORS
+│   │   ├── app.ts                   Express app and CORS; Vercel runs this file
 │   │   ├── db.ts                    Shared Prisma client
 │   │   ├── errors.ts                Error handling
-│   │   └── index.ts                 Starts the server
+│   │   └── index.ts                 Starts the server outside Vercel
 │   ├── tests/                       API integration tests
 │   ├── .env.example
 │   ├── prisma7.config.ts            Prisma settings for the main database
 │   ├── prisma7.test.config.ts       Prisma settings for the test database
 │   └── vitest.config.ts
 │
-└── README.md
+├── README.md
+└── vercel.json                      Vercel services and routing
 ```
 
 ## Local setup
@@ -237,7 +238,7 @@ npm run db:migrate
 npm run dev
 ```
 
-The API runs at <http://localhost:4000>. Open <http://localhost:4000/health> to check it; the response should be `{"status":"ok"}`.
+The API runs at <http://localhost:4000>. Open <http://localhost:4000/api/health> to check it; the response should be `{"status":"ok"}`.
 
 ### 4. Set up and start the client
 
@@ -246,9 +247,10 @@ Leave the server running and open a second terminal in the `lead-tracker` folder
 ```bash
 cd client
 npm install
-cp .env.example .env
 npm run dev
 ```
+
+The development server forwards `/api` requests to <http://localhost:4000>, so the client needs no `.env` file.
 
 Open <http://localhost:5173> and select **Add Lead** to create your first lead.
 
@@ -269,7 +271,7 @@ Real values go in `.env` files, which Git ignores. Only the `.env.example` files
 
 | Variable | Required | Purpose | Local value |
 | --- | --- | --- | --- |
-| `VITE_API_URL` | Yes | Base URL of the API | `http://localhost:4000` |
+| `VITE_API_URL` | No | Base URL of the API, only if it runs on another address; by default the client uses `/api` on its own address | Empty |
 
 Vite places `VITE_API_URL` in the public JavaScript bundle, so it must never contain a secret. Restart or rebuild the client after changing it.
 
@@ -320,21 +322,21 @@ The local base URL is `http://localhost:4000`. Requests and responses use JSON.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Check that the API is running |
-| `GET` | `/leads` | List leads, with optional search and filter |
-| `POST` | `/leads` | Create a lead |
-| `PATCH` | `/leads/:id/status` | Change a lead's status |
+| `GET` | `/api/health` | Check that the API is running |
+| `GET` | `/api/leads` | List leads, with optional search and filter |
+| `POST` | `/api/leads` | Create a lead |
+| `PATCH` | `/api/leads/:id/status` | Change a lead's status |
 
 ### List leads
 
-`GET /leads`
+`GET /api/leads`
 
 | Query parameter | Required | Description |
 | --- | --- | --- |
 | `search` | No | Text to find in the name, email or phone; up to 254 characters |
 | `status` | No | One exact status, such as `Qualified` |
 
-When both are given, a lead must match both. For example, `GET /leads?search=ada&status=New` returns `200 OK`:
+When both are given, a lead must match both. For example, `GET /api/leads?search=ada&status=New` returns `200 OK`:
 
 ```json
 [
@@ -353,7 +355,7 @@ If nothing matches, the response is an empty array.
 
 ### Create a lead
 
-`POST /leads`
+`POST /api/leads`
 
 ```json
 {
@@ -367,7 +369,7 @@ Returns `201 Created` with the new lead. Every new lead starts as `New`.
 
 ### Update a status
 
-`PATCH /leads/:id/status`
+`PATCH /api/leads/:id/status`
 
 ```json
 {
@@ -445,32 +447,42 @@ Server tests send HTTP requests through the real Express app to a real PostgreSQ
 
 ## Deployment
 
-The project is designed for the setup below. These are starting settings, so check them against each provider's current documentation.
+The client and server deploy together as one [Vercel](https://vercel.com/) project with two [services](https://vercel.com/docs/services), defined in [`vercel.json`](vercel.json). They share one domain:
 
-| Part | Suggested host | Settings |
+| Path | Service | Folder |
 | --- | --- | --- |
-| Database | [Neon](https://neon.tech/) | Create a PostgreSQL database and copy its connection string |
-| Server | [Render](https://render.com/) | Root directory `server`; set `DATABASE_URL` and `CLIENT_URL` |
-| Client | [Vercel](https://vercel.com/) | Root directory `client`; set `VITE_API_URL` to the server's URL |
+| `/api/*` | `server` | `server/` |
+| Everything else | `client` | `client/` |
 
-For the server:
+Vercel passes the full path on, so the server's routes include `/api`. The browser calls the API directly, so the server has to be public and no service binding is needed.
 
-- **Build command:** `npm install --include=dev && npm run build && npx prisma migrate deploy`
-- **Start command:** `npm start`
+1. Create a PostgreSQL database, for example on [Neon](https://neon.tech/), and copy its connection string.
+2. Import the repository in Vercel and keep the project's **Root Directory** at the repository root.
+3. Set these environment variables in the Vercel project. Leave `VITE_API_URL` unset.
 
-The build needs development dependencies because they include TypeScript and the Prisma CLI. Set `CLIENT_URL` to the exact URL of the deployed client, or browsers will block its requests.
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | The database's connection string |
+   | `CLIENT_URL` | The project's URL, such as `https://your-project.vercel.app`; the server does not start without it |
+
+Each production deployment applies new database migrations before it goes live. Preview deployments do not, because they may share the production database. Migrations use `DATABASE_URL_UNPOOLED` when it is set, as Neon's Vercel integration does, and `DATABASE_URL` otherwise.
+
+To run both services locally the way Vercel does, install the [Vercel CLI](https://vercel.com/docs/cli), copy `DATABASE_URL` and `CLIENT_URL` from `server/.env` into a `.env` file in the repository root, and run this there. If `client/.env` exists, empty its `VITE_API_URL` first.
+
+```bash
+vercel dev --local
+```
 
 ## Troubleshooting
 
 | Problem | Solution |
 | --- | --- |
 | `DATABASE_URL is not set` or `CLIENT_URL is not set` | Create `server/.env` from `server/.env.example` |
-| `VITE_API_URL is not set` | Create `client/.env` from `client/.env.example`, then restart the client |
 | Prisma cannot reach the database | Check that PostgreSQL is running (`docker start lead-tracker-db`) and that the port in `DATABASE_URL` is correct |
 | Port 5432 is already in use | In the `docker run` command use `-p 5433:5432`, then change the port to `5433` in both database URLs. If Docker already created the container, remove it first with `docker rm lead-tracker-db` |
-| Port 4000 is already in use | Change `PORT` in `server/.env` and `VITE_API_URL` in `client/.env` to match |
-| Port 5173 is already in use | Stop the other program. The client does not switch ports automatically because the API only accepts the addresses in `CLIENT_URL` |
-| The page says `Could not reach the server` | Check that the API is running, `VITE_API_URL` is correct and `CLIENT_URL` includes the client's address |
+| Port 4000 is already in use | Change `PORT` in `server/.env`, set `VITE_API_URL` in `client/.env` to match, such as `http://localhost:4001`, and restart both |
+| Port 5173 is already in use | Stop the other program. The client does not switch ports automatically because, when `VITE_API_URL` is set, the API only accepts the addresses in `CLIENT_URL` |
+| The page says `Could not reach the server` | Check that the API is running. If `VITE_API_URL` is set, check that it is correct and that `CLIENT_URL` includes the client's address |
 | Client tests report `failed to find the current suite` on Windows | Open the folder with an uppercase drive letter, such as `cd C:\path\to\lead-tracker\client` |
 
 ## Limitations and possible improvements

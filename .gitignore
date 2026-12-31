@@ -7,6 +7,9 @@ dist/
 # Prisma Client is regenerated from schema.prisma by prisma generate (runs on npm install)
 server/src/generated/
 
+# Vercel CLI project link and local build output
+.vercel/
+
 # Environment files hold secrets; only the example file is committed
 .env
 .env.*
