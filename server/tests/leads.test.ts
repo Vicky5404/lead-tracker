@@ -107,6 +107,22 @@ describe('POST /leads', () => {
     expect(await prisma.lead.count()).toBe(0);
   });
 
+  // PostgreSQL cannot store this character, so without the check the insert fails with a 500.
+  it('rejects a name that contains a null character', async () => {
+    const res = await request(app)
+      .post('/leads')
+      .send({ ...validInput, name: 'Ada\0Lovelace' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: {
+        message: 'Invalid input',
+        fields: { name: 'Name contains an invalid character' },
+      },
+    });
+    expect(await prisma.lead.count()).toBe(0);
+  });
+
   it('rejects a body that is not valid JSON', async () => {
     const res = await request(app)
       .post('/leads')
@@ -193,9 +209,44 @@ describe('GET /leads', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: { message: 'Invalid input', fields: { status: STATUS_ERROR } } });
   });
+
+  // PostgreSQL cannot store this character, so without the check the query fails with a 500.
+  it('rejects a search that contains a null character', async () => {
+    for (const search of ['%00', 'ada%00lovelace']) {
+      const res = await request(app).get(`/leads?search=${search}`);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        error: {
+          message: 'Invalid input',
+          fields: { search: 'Search contains an invalid character' },
+        },
+      });
+    }
+  });
 });
 
 describe('PATCH /leads/:id/status', () => {
+  // Browsers send this OPTIONS request before a cross-origin PATCH and block the PATCH
+  // unless the answer allows it. The other tests call the API directly, so they would
+  // still pass if CORS were broken.
+  it('allows the preflight request that the browser sends from the client', async () => {
+    // CLIENT_URL can list several websites; cors.test.ts covers the rest of them.
+    const [clientUrl = ''] = (process.env.CLIENT_URL ?? '').split(',');
+    const clientOrigin = new URL(clientUrl).origin;
+
+    const res = await request(app)
+      .options(`/leads/${randomUUID()}/status`)
+      .set('Origin', clientOrigin)
+      .set('Access-Control-Request-Method', 'PATCH')
+      .set('Access-Control-Request-Headers', 'content-type');
+
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe(clientOrigin);
+    expect(res.headers['access-control-allow-methods']).toContain('PATCH');
+    expect(res.headers['access-control-allow-headers']).toContain('content-type');
+  });
+
   it('updates the status and leaves the other fields unchanged', async () => {
     const lead = await seedLead(testLeads.ada);
     const expected: Lead = { ...lead, status: 'Contacted' };

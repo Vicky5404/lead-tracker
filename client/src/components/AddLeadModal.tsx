@@ -77,7 +77,8 @@ export function AddLeadModal({ onCreated, onClose }: AddLeadModalProps) {
   }
 
   function handleCancel(event: SyntheticEvent<HTMLDialogElement>) {
-    // Closing mid-request would hide whether the lead was saved.
+    // Closing mid-request would hide whether the lead was saved. Chromium lets a page cancel
+    // only the first Escape, so closedby below blocks the rest; this covers older browsers.
     if (isSubmitting) {
       event.preventDefault();
     }
@@ -88,6 +89,7 @@ export function AddLeadModal({ onCreated, onClose }: AddLeadModalProps) {
       ref={dialogRef}
       className="modal"
       aria-labelledby="add-lead-title"
+      closedby={isSubmitting ? 'none' : 'closerequest'}
       onCancel={handleCancel}
       onClose={onClose}
     >
@@ -142,6 +144,7 @@ export function AddLeadModal({ onCreated, onClose }: AddLeadModalProps) {
             Cancel
           </button>
           <button type="submit" className="button button-primary" disabled={isSubmitting}>
+            {isSubmitting && <span className="spinner" aria-hidden="true" />}
             {isSubmitting ? 'Adding…' : 'Add Lead'}
           </button>
         </div>

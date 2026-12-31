@@ -11,7 +11,9 @@ export const createLeadSchema = z.object(
       .string({ error: 'Name is required' })
       .trim()
       .min(1, 'Name is required')
-      .max(100, 'Name must be 100 characters or fewer'),
+      .max(100, 'Name must be 100 characters or fewer')
+      // PostgreSQL text cannot hold a null character, so the insert would fail.
+      .refine((name) => !name.includes('\0'), 'Name contains an invalid character'),
 
     email: z
       .string({ error: 'Email is required' })
@@ -46,6 +48,8 @@ export const listLeadsQuerySchema = z.object({
     .trim()
     // No field is longer than an email, so a longer term could never match.
     .max(MAX_EMAIL_LENGTH, `Search must be ${MAX_EMAIL_LENGTH} characters or fewer`)
+    // PostgreSQL text cannot hold a null character (%00), so the query would fail.
+    .refine((search) => !search.includes('\0'), 'Search contains an invalid character')
     // A blank search (?search= or only spaces) means "no search".
     .transform((search) => search || undefined)
     .optional(),

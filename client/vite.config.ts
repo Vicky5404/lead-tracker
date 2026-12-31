@@ -14,6 +14,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/**/*.test.tsx'],
     setupFiles: ['tests/setup.ts'],
+    // Vitest replaces CSS with empty text by default, but one test checks a rule in it.
+    css: true,
     // Set here so the tests do not depend on a local .env. Nothing listens at this
     // address: every test replaces fetch.
     env: { VITE_API_URL: 'http://api.test' },

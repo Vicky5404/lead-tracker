@@ -11,6 +11,9 @@ HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new Event('close'));
 };
 
+// jsdom has no CSS.supports either. False is what an older browser would answer.
+globalThis.CSS ??= { supports: () => false } as unknown as typeof CSS;
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

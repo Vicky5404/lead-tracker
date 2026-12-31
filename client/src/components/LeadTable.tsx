@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { LEAD_STATUSES, type Lead, type LeadStatus } from '../types/lead';
 
 // Built once and reused: creating an Intl formatter costs far more than calling one.
@@ -7,6 +7,18 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+
+// On Windows and Linux these keys change a closed select at once, without opening it.
+const STEP_KEYS = [
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+];
 
 type LeadTableProps = {
   leads: Lead[];
@@ -32,7 +44,12 @@ export function LeadTable({ leads, onStatusChange }: LeadTableProps) {
         <tbody role="rowgroup">
           {leads.map((lead) => (
             <tr key={lead.id} role="row">
-              <td role="cell" className="cell-name">{lead.name}</td>
+              <td role="cell" className="cell-name">
+                <div className="lead-identity">
+                  <span className="avatar" aria-hidden="true">{getInitials(lead.name)}</span>
+                  {lead.name}
+                </div>
+              </td>
               <td role="cell" className="cell-email">{lead.email}</td>
               <td role="cell" className="cell-number">{lead.phone}</td>
               <td role="cell" className="cell-status">
@@ -47,6 +64,13 @@ export function LeadTable({ leads, onStatusChange }: LeadTableProps) {
       </table>
     </div>
   );
+}
+
+function getInitials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  const initialWords = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  // Spreading splits by code point, so a letter outside the basic Unicode range stays whole.
+  return initialWords.map((word) => [...(word ?? '')][0] ?? '').join('').toUpperCase();
 }
 
 type StatusSelectProps = {
@@ -81,6 +105,21 @@ function StatusSelect({ lead, onStatusChange }: StatusSelectProps) {
     setSavingStatus(null);
   }
 
+  // Every change is saved, so stepping through a closed select would save each status on the
+  // way. These keys open the list instead, and only the status chosen from it is saved.
+  function handleKeyDown(event: KeyboardEvent<HTMLSelectElement>) {
+    const select = event.currentTarget;
+    // Without :open there is no way to tell whether the list is already open and needs the
+    // key itself, so older browsers keep their own behavior.
+    if (!STEP_KEYS.includes(event.key) || !CSS.supports('selector(:open)')) {
+      return;
+    }
+    if (!select.matches(':open') && 'showPicker' in select) {
+      event.preventDefault();
+      select.showPicker();
+    }
+  }
+
   return (
     <select
       ref={selectRef}
@@ -88,6 +127,7 @@ function StatusSelect({ lead, onStatusChange }: StatusSelectProps) {
       aria-label={`Status for ${lead.name}`}
       value={status}
       disabled={isSaving}
+      onKeyDown={handleKeyDown}
       onChange={(event) => void handleChange(event.target.value as LeadStatus)}
     >
       {LEAD_STATUSES.map((option) => (

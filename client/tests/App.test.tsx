@@ -1,7 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import indexHtml from '../index.html?raw';
 import { App } from '../src/App';
+import styles from '../src/index.css?inline';
 import type { Lead } from '../src/types/lead';
 
 const asha: Lead = {
@@ -32,6 +34,17 @@ beforeEach(() => {
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
+}
+
+// A response the test sends when it is ready, to look at the screen while a request runs.
+function pendingResponse() {
+  let respond: (response: Response) => void = () => {};
+  let fail: (error: Error) => void = () => {};
+  const promise = new Promise<Response>((resolve, reject) => {
+    respond = resolve;
+    fail = reject;
+  });
+  return { promise, respond, fail };
 }
 
 function requestsWithMethod(method: string) {
@@ -76,6 +89,94 @@ describe('lead list', () => {
   });
 });
 
+describe('status select keyboard use', () => {
+  // jsdom cannot open a select's list, so the browser features are replaced here.
+  function stubPicker({ isOpen }: { isOpen: boolean }) {
+    vi.stubGlobal('CSS', { supports: () => true });
+    const showPicker = vi.fn();
+    const matches = Element.prototype.matches;
+    Object.defineProperty(HTMLSelectElement.prototype, 'showPicker', {
+      configurable: true,
+      value: showPicker,
+    });
+    vi.spyOn(HTMLSelectElement.prototype, 'matches').mockImplementation(function (
+      this: HTMLSelectElement,
+      selector: string,
+    ) {
+      return selector === ':open' ? isOpen : matches.call(this, selector);
+    });
+    return showPicker;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(HTMLSelectElement.prototype, 'showPicker');
+  });
+
+  async function pressArrowDown() {
+    fetchMock.mockResolvedValue(json([asha]));
+    render(<App />);
+    const select = await screen.findByRole('combobox', { name: 'Status for Asha Rao' });
+    const event = createEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent(select, event);
+    return event;
+  }
+
+  it('opens the list on an arrow key instead of changing the status', async () => {
+    const showPicker = stubPicker({ isOpen: false });
+    const event = await pressArrowDown();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(showPicker).toHaveBeenCalledTimes(1);
+    expect(requestsWithMethod('PATCH')).toHaveLength(0);
+  });
+
+  it('leaves arrow keys alone while the list is open', async () => {
+    const showPicker = stubPicker({ isOpen: true });
+    const event = await pressArrowDown();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(showPicker).not.toHaveBeenCalled();
+  });
+});
+
+describe('keyboard focus when a lead leaves the filtered list', () => {
+  async function moveAshaOutOfFilter(others: Lead[]) {
+    const user = userEvent.setup();
+    let saved = asha;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') {
+        saved = { ...asha, status: 'Contacted' };
+        return json(saved);
+      }
+      const leads = [saved, ...others];
+      return json(String(url).includes('status=New') ? leads.filter((l) => l.status === 'New') : leads);
+    });
+    render(<App />);
+    await screen.findByRole('row', { name: /Asha Rao/ });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'New');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Status for Asha Rao' }),
+      'Contacted',
+    );
+    await waitFor(() => expect(screen.queryByRole('row', { name: /Asha Rao/ })).toBeNull());
+  }
+
+  it('moves to the lead that took its place', async () => {
+    await moveAshaOutOfFilter([{ ...ben, status: 'New' }]);
+
+    expect(document.activeElement).toBe(
+      screen.getByRole('combobox', { name: 'Status for Ben Cole' }),
+    );
+  });
+
+  it('moves to the panel when no leads are left', async () => {
+    await moveAshaOutOfFilter([]);
+
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Lead list' }));
+  });
+});
+
 describe('add lead form', () => {
   it('shows an error on each empty field and sends nothing', async () => {
     const user = userEvent.setup();
@@ -113,6 +214,107 @@ describe('add lead form', () => {
   });
 });
 
+describe('saving a new lead', () => {
+  async function submitAsha(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Add Lead' }));
+    const modal = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Add Lead' });
+    const dialog = within(modal);
+    await user.type(dialog.getByLabelText('Name'), asha.name);
+    await user.type(dialog.getByLabelText('Email'), asha.email);
+    await user.type(dialog.getByLabelText('Phone'), asha.phone);
+    await user.click(dialog.getByRole('button', { name: 'Add Lead' }));
+    return modal;
+  }
+
+  it('cannot be closed until the save finishes, and then shows a failure', async () => {
+    const user = userEvent.setup();
+    const save = pendingResponse();
+    fetchMock.mockImplementation((_url, init) =>
+      init?.method === 'POST' ? save.promise : Promise.resolve(json([])),
+    );
+    render(<App />);
+    await screen.findByText('Select Add Lead to create your first one.');
+    const modal = await submitAsha(user);
+
+    // closedby="none" is what stops every Escape in the browser. The cancel event is
+    // the fallback for browsers without it.
+    expect(modal.getAttribute('closedby')).toBe('none');
+    expect(fireEvent(modal, new Event('cancel', { cancelable: true }))).toBe(false);
+    expect(within(modal).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(
+      true,
+    );
+
+    save.fail(new TypeError('Failed to fetch'));
+    expect((await within(modal).findByRole('alert')).textContent).toContain('Could not add the lead');
+    expect(within(modal).getByLabelText<HTMLInputElement>('Name').value).toBe(asha.name);
+    expect(modal.getAttribute('closedby')).toBe('closerequest');
+  });
+
+  it('says so when the active filter hides the new lead', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') {
+        return json(asha, 201);
+      }
+      return json(String(url).includes('status=Won') ? [ben] : [asha, ben]);
+    });
+    render(<App />);
+    await screen.findByRole('row', { name: /Ben Cole/ });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'Won');
+    await submitAsha(user);
+
+    expect(
+      await screen.findByText('Asha Rao was added, but your search or filter is hiding it.'),
+    ).toBeTruthy();
+  });
+
+  it('shows the plain message when the new lead matches the filter', async () => {
+    const user = userEvent.setup();
+    let leads: Lead[] = [];
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') {
+        leads = [asha];
+        return json(asha, 201);
+      }
+      return json(leads);
+    });
+    render(<App />);
+    await screen.findByText('Select Add Lead to create your first one.');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'New');
+    await submitAsha(user);
+
+    expect(await screen.findByRole('row', { name: /Asha Rao/ })).toBeTruthy();
+    expect(screen.getByText('Asha Rao was added.')).toBeTruthy();
+  });
+});
+
+describe('page files', () => {
+  it('links a favicon that exists', () => {
+    const icons = import.meta.glob('../public/*.svg', { query: '?url' });
+    const href = new DOMParser()
+      .parseFromString(indexHtml, 'text/html')
+      .querySelector('link[rel="icon"]')
+      ?.getAttribute('href');
+
+    expect(Object.keys(icons)).toContain(`../public${href}`);
+  });
+
+  it('never scrolls the table vertically, so animated rows show no second scrollbar', () => {
+    const style = document.createElement('style');
+    style.textContent = styles;
+    document.head.append(style);
+    const scroller = document.createElement('div');
+    scroller.className = 'table-scroll';
+    document.body.append(scroller);
+
+    expect(getComputedStyle(scroller).overflowX).toBe('auto');
+    expect(getComputedStyle(scroller).overflowY).toBe('hidden');
+
+    style.remove();
+    scroller.remove();
+  });
+});
+
 describe('interface states', () => {
   it('shows a loading message until the leads arrive', async () => {
     let respond: (response: Response) => void = () => {};
@@ -124,6 +326,35 @@ describe('interface states', () => {
     respond(json([asha]));
     expect(await screen.findByRole('row', { name: /Asha Rao/ })).toBeTruthy();
     expect(screen.queryByText('Loading leads…')).toBeNull();
+  });
+
+  it.each([
+    ['a status filter', 'status=Won'],
+    ['a search', 'search=ben'],
+  ])('shows that the list is updating after %s changes', async (_input, query) => {
+    const user = userEvent.setup();
+    const update = pendingResponse();
+    fetchMock.mockImplementation((url) =>
+      String(url).includes(query) ? update.promise : Promise.resolve(json([asha, ben])),
+    );
+    render(<App />);
+    await screen.findByRole('row', { name: /Asha Rao/ });
+    expect(screen.queryByText('Updating leads…')).toBeNull();
+
+    if (query.startsWith('status')) {
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'Won');
+    } else {
+      await user.type(screen.getByRole('searchbox', { name: 'Search leads' }), 'ben');
+    }
+
+    const panel = screen.getByRole('region', { name: 'Lead list' });
+    expect(await screen.findByText('Updating leads…')).toBeTruthy();
+    expect(panel.getAttribute('aria-busy')).toBe('true');
+
+    update.respond(json([ben]));
+    await waitFor(() => expect(screen.queryByText('Updating leads…')).toBeNull());
+    expect(panel.getAttribute('aria-busy')).toBe('false');
+    expect(screen.queryByRole('row', { name: /Asha Rao/ })).toBeNull();
   });
 
   it('shows the empty state when there are no leads', async () => {

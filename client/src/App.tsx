@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AddLeadModal } from './components/AddLeadModal';
+import { Icon } from './components/Icon';
 import { LeadTable } from './components/LeadTable';
 import { getLeads, updateLeadStatus } from './services/lead.service';
 import { LEAD_STATUSES, type Lead, type LeadFilters, type LeadStatus } from './types/lead';
 
 const TOAST_MS = 5000;
 const SEARCH_DEBOUNCE_MS = 300;
+const SKELETON_ROWS = 5;
 // The server rejects a longer search (see server/src/validators/lead.validator.ts).
 const MAX_SEARCH_LENGTH = 254;
 
@@ -13,10 +16,10 @@ const MAX_SEARCH_LENGTH = 254;
 // message and an error at the same time, or old leads next to an error.
 type LeadsState =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
-  // isFiltered describes the request that returned these leads, not the current inputs,
-  // so the empty message stays correct while a newer request is still loading.
-  | { kind: 'ready'; leads: Lead[]; isFiltered: boolean };
+  // filters are those of the request that gave this result, not the current inputs, so the
+  // empty message stays correct, and a difference means a newer request is still loading.
+  | { kind: 'error'; message: string; filters: LeadFilters }
+  | { kind: 'ready'; leads: Lead[]; filters: LeadFilters };
 
 type Toast = { kind: 'success' | 'error'; message: string };
 
@@ -32,6 +35,12 @@ export function App() {
   const [toast, setToast] = useState<Toast | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  // A lead just added, until the refreshed list shows whether the filters hide it.
+  const addedLeadRef = useRef<Lead | null>(null);
+
+  const isUpdating =
+    leadsState.kind !== 'loading' &&
+    (leadsState.filters.search !== search || leadsState.filters.status !== statusFilter);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchText.trim()), SEARCH_DEBOUNCE_MS);
@@ -42,17 +51,31 @@ export function App() {
     // Cancelled on cleanup, which runs before each new request, so a slow response
     // for an old search or filter can never replace the results of a newer one.
     const controller = new AbortController();
+    const filters = { search, status: statusFilter };
 
-    getLeads({ search, status: statusFilter }, controller.signal)
-      .then((leads) =>
-        setLeadsState({ kind: 'ready', leads, isFiltered: Boolean(search || statusFilter) }),
-      )
+    getLeads(filters, controller.signal)
+      .then((leads) => {
+        const added = addedLeadRef.current;
+        addedLeadRef.current = null;
+        updateKeepingFocus(panelRef.current, () =>
+          setLeadsState({ kind: 'ready', leads, filters }),
+        );
+        if (added && isFiltered(filters) && !leads.some((lead) => lead.id === added.id)) {
+          setToast({
+            kind: 'success',
+            message: `${added.name} was added, but your search or filter is hiding it.`,
+          });
+        }
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) {
           return;
         }
+        addedLeadRef.current = null;
         const message = error instanceof Error ? error.message : 'Please try again.';
-        setLeadsState({ kind: 'error', message });
+        updateKeepingFocus(panelRef.current, () =>
+          setLeadsState({ kind: 'error', message, filters }),
+        );
       });
 
     return () => controller.abort();
@@ -88,6 +111,7 @@ export function App() {
   }
 
   function handleLeadCreated(lead: Lead) {
+    addedLeadRef.current = lead;
     setToast({ kind: 'success', message: `${lead.name} was added.` });
     setRefreshCount((count) => count + 1);
   }
@@ -114,69 +138,114 @@ export function App() {
   }
 
   return (
-    <main className="page">
-      <header className="page-header">
-        <h1>Leads</h1>
-        <button type="button" className="button button-primary" onClick={openAddLead}>
-          Add Lead
-        </button>
-      </header>
+    <>
+      <div className="app-bar">
+        <div className="app-bar-inner">
+          <span className="brand-mark">
+            <Icon name="brand" />
+          </span>
+          Lead Tracker
+        </div>
+      </div>
 
-      <div className="toolbar">
-        <input
-          ref={searchRef}
-          type="search"
-          className="control search-input"
-          placeholder="Search by name, email or phone"
-          aria-label="Search leads"
-          maxLength={MAX_SEARCH_LENGTH}
-          value={searchText}
-          onChange={(event) => setSearchText(event.target.value)}
-        />
-        <select
-          className="control"
-          aria-label="Filter by status"
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value as LeadFilters['status'])}
+      <main className="page">
+        <header className="page-header">
+          <div>
+            <h1>Leads</h1>
+            <p className="page-subtitle">Track every contact from first touch to close.</p>
+          </div>
+          <button type="button" className="button button-primary" onClick={openAddLead}>
+            <Icon name="plus" />
+            Add Lead
+          </button>
+        </header>
+
+        <div className="toolbar">
+          <input
+            ref={searchRef}
+            type="search"
+            className="control search-input"
+            placeholder="Search by name, email or phone"
+            aria-label="Search leads"
+            maxLength={MAX_SEARCH_LENGTH}
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+          />
+          <select
+            className="control"
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as LeadFilters['status'])}
+          >
+            <option value="">All statuses</option>
+            {LEAD_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {status}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <section
+          ref={panelRef}
+          className={isUpdating ? 'panel panel-updating' : 'panel'}
+          aria-label="Lead list"
+          aria-busy={leadsState.kind === 'loading' || isUpdating}
+          tabIndex={-1}
         >
-          <option value="">All statuses</option>
-          {LEAD_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {status}
-            </option>
-          ))}
-        </select>
-      </div>
+          {isUpdating && (
+            <p className="updating-label">
+              <span className="spinner" aria-hidden="true" />
+              Updating leads…
+            </p>
+          )}
+          <LeadsContent
+            state={leadsState}
+            onRetry={retryLoading}
+            onClearFilters={clearFilters}
+            onStatusChange={handleStatusChange}
+          />
+        </section>
 
-      <section
-        ref={panelRef}
-        className="panel"
-        aria-label="Lead list"
-        aria-busy={leadsState.kind === 'loading'}
-        tabIndex={-1}
-      >
-        <LeadsContent
-          state={leadsState}
-          onRetry={retryLoading}
-          onClearFilters={clearFilters}
-          onStatusChange={handleStatusChange}
-        />
-      </section>
+        {/* Both status regions are always in the page: screen readers announce text added
+            to an existing region, but may miss a region that appears with its text. */}
+        <p className="visually-hidden" role="status">
+          {isUpdating ? 'Updating leads' : describeResults(leadsState)}
+        </p>
+        <div className="toast-region" role="status">
+          {toast && <p className={`toast toast-${toast.kind}`}>{toast.message}</p>}
+        </div>
 
-      {/* Both status regions are always in the page: screen readers announce text added
-          to an existing region, but may miss a region that appears with its text. */}
-      <p className="visually-hidden" role="status">
-        {describeResults(leadsState)}
-      </p>
-      <div className="toast-region" role="status">
-        {toast && <p className={`toast toast-${toast.kind}`}>{toast.message}</p>}
-      </div>
-
-      {isAddingLead && (
-        <AddLeadModal onCreated={handleLeadCreated} onClose={() => setIsAddingLead(false)} />
-      )}
-    </main>
+        {isAddingLead && (
+          <AddLeadModal onCreated={handleLeadCreated} onClose={() => setIsAddingLead(false)} />
+        )}
+      </main>
+    </>
   );
+}
+
+function isFiltered({ search, status }: LeadFilters): boolean {
+  return Boolean(search || status);
+}
+
+// A new list can remove the row that has keyboard focus, for example when its new status
+// no longer matches the filter. The browser would then drop focus to the top of the page,
+// so it moves to the row that took its place, or to the panel when no rows are left.
+function updateKeepingFocus(panel: HTMLElement | null, update: () => void) {
+  const focused = document.activeElement;
+  const row = focused?.closest<HTMLTableRowElement>('tbody tr');
+  if (!panel || !focused || !row || !panel.contains(row)) {
+    update();
+    return;
+  }
+
+  const rowIndex = row.sectionRowIndex;
+  // Rendered immediately, so the check below sees the new rows.
+  flushSync(update);
+  if (!focused.isConnected) {
+    const selects = panel.querySelectorAll<HTMLSelectElement>('tbody select:enabled');
+    (selects[Math.min(rowIndex, selects.length - 1)] ?? panel).focus();
+  }
 }
 
 type LeadsContentProps = {
@@ -190,14 +259,29 @@ function LeadsContent({ state, onRetry, onClearFilters, onStatusChange }: LeadsC
   switch (state.kind) {
     case 'loading':
       return (
-        <div className="panel-message">
-          <span className="spinner" aria-hidden="true" />
-          <p>Loading leads…</p>
-        </div>
+        <>
+          <p className="loading-label">
+            <span className="spinner" aria-hidden="true" />
+            Loading leads…
+          </p>
+          <div aria-hidden="true">
+            {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+              <div key={index} className="skeleton-row">
+                <span className="skeleton skeleton-avatar" />
+                <span className="skeleton" />
+                <span className="skeleton" />
+                <span className="skeleton skeleton-badge" />
+              </div>
+            ))}
+          </div>
+        </>
       );
     case 'error':
       return (
         <div className="panel-message">
+          <span className="panel-icon panel-icon-error">
+            <Icon name="alert" />
+          </span>
           <div role="alert">
             <p className="panel-title panel-title-error">Could not load leads</p>
             <p>{state.message}</p>
@@ -211,8 +295,11 @@ function LeadsContent({ state, onRetry, onClearFilters, onStatusChange }: LeadsC
       if (state.leads.length > 0) {
         return <LeadTable leads={state.leads} onStatusChange={onStatusChange} />;
       }
-      return state.isFiltered ? (
+      return isFiltered(state.filters) ? (
         <div className="panel-message">
+          <span className="panel-icon">
+            <Icon name="search" />
+          </span>
           <p className="panel-title">No matching leads</p>
           <p>Try a different search or status.</p>
           <button type="button" className="button button-secondary" onClick={onClearFilters}>
@@ -221,6 +308,9 @@ function LeadsContent({ state, onRetry, onClearFilters, onStatusChange }: LeadsC
         </div>
       ) : (
         <div className="panel-message">
+          <span className="panel-icon">
+            <Icon name="inbox" />
+          </span>
           <p className="panel-title">No leads yet</p>
           <p>Select Add Lead to create your first one.</p>
         </div>
@@ -237,7 +327,7 @@ function describeResults(state: LeadsState): string {
       return '';
     case 'ready':
       if (state.leads.length === 0) {
-        return state.isFiltered ? 'No matching leads' : 'No leads yet';
+        return isFiltered(state.filters) ? 'No matching leads' : 'No leads yet';
       }
       return state.leads.length === 1 ? '1 lead shown' : `${state.leads.length} leads shown`;
   }
